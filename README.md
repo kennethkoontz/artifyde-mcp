@@ -10,7 +10,46 @@ It wraps the Artifyde API, so any MCP-capable client (Claude Desktop, Claude Cod
 
 The server runs over stdio and is launched with `npx`, so there's nothing to install globally. Add it to your MCP host's config.
 
-**Claude Desktop / Claude Code / Cursor** (`mcpServers` block):
+### Claude Code
+
+```bash
+claude mcp add artifyde --scope user -e ARTIFYDE_TOKEN=vk_your_login_token -- npx -y artifyde-mcp
+```
+
+If you already use the `artifyde` CLI, pull the token straight from its store instead of pasting it:
+
+```bash
+claude mcp add artifyde --scope user \
+  -e ARTIFYDE_TOKEN="$(jq -r '.servers["https://artifyde.com"].token' ~/.config/artifyde/config.json)" \
+  -- npx -y artifyde-mcp
+```
+
+`--scope user` makes it available in every project; drop it to add for the current project only. Restart Claude Code (or run `/mcp`) to see the tools.
+
+### Claude Desktop
+
+Install the one-click bundle: download `artifyde-mcp.mcpb` from the [latest release](https://github.com/kennethkoontz/artifyde-mcp/releases/latest) and open it (Settings → Extensions), then paste your token in the extension's settings. Or add the JSON block below to `claude_desktop_config.json`.
+
+### OpenAI Codex
+
+```bash
+codex mcp add artifyde --env ARTIFYDE_TOKEN=vk_your_login_token -- npx -y artifyde-mcp
+```
+
+Or in `~/.codex/config.toml` (shared by the Codex CLI and IDE extension):
+
+```toml
+[mcp_servers.artifyde]
+command = "npx"
+args = ["-y", "artifyde-mcp"]
+
+[mcp_servers.artifyde.env]
+ARTIFYDE_TOKEN = "vk_your_login_token"
+```
+
+### Cursor / other MCP hosts
+
+Any host that takes an `mcpServers` JSON block:
 
 ```json
 {
@@ -25,8 +64,6 @@ The server runs over stdio and is launched with `npx`, so there's nothing to ins
   }
 }
 ```
-
-Claude Desktop users can instead install the one-click bundle: download `artifyde-mcp.mcpb` from the [latest release](https://github.com/kennethkoontz/artifyde-mcp/releases/latest) and open it with Claude Desktop (Settings → Extensions). It prompts for your token on install.
 
 ## Authentication
 
