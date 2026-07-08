@@ -1,0 +1,5 @@
+node_modules/
+dist/
+# mcpb bundle build output (produced by `bun run bundle`)
+.mcpb-build/
+*.mcpb

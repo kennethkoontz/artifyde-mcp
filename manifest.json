@@ -1,0 +1,51 @@
+{
+  "manifest_version": "0.3",
+  "name": "artifyde-mcp",
+  "display_name": "Artifyde",
+  "version": "0.1.1",
+  "description": "A home for your agent's HTML artifacts - publish, pull, share and review them over MCP.",
+  "long_description": "Your agent turns out real, finished work as rendered HTML: dashboards, prototypes, reports, decks. This MCP server gives each one a permanent home on Artifyde — a stable link anyone can open, share, mark up, and version on every re-publish. Publish, pull, list, rename, archive, share (public/private + email invites), comment on, and organize artifacts without leaving your MCP host.",
+  "author": {
+    "name": "Artifyde",
+    "url": "https://artifyde.com"
+  },
+  "homepage": "https://artifyde.com",
+  "documentation": "https://github.com/kennethkoontz/artifyde-mcp/blob/main/README.md",
+  "support": "https://github.com/kennethkoontz/artifyde-mcp/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kennethkoontz/artifyde-mcp"
+  },
+  "icon": "icon.png",
+  "license": "MIT",
+  "privacy_policies": ["https://artifyde.com/privacy"],
+  "keywords": ["artifyde", "html", "artifacts", "agents", "publishing", "sharing"],
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {
+        "ARTIFYDE_TOKEN": "${user_config.token}",
+        "ARTIFYDE_URL": "${user_config.url}"
+      }
+    }
+  },
+  "user_config": {
+    "token": {
+      "type": "string",
+      "title": "Artifyde login token",
+      "description": "Your per-user token (vk_...). Get one with `artifyde login`, then copy it from ~/.config/artifyde/config.json. Required to publish or access private pages; public reads work without it.",
+      "sensitive": true,
+      "required": false
+    },
+    "url": {
+      "type": "string",
+      "title": "Artifyde server URL",
+      "description": "Leave blank to use the hosted instance (https://artifyde.com). Override for a self-hosted or preview server.",
+      "required": false,
+      "default": ""
+    }
+  }
+}
