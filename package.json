@@ -38,7 +38,8 @@
     "start": "bun run src/index.ts",
     "test": "bun test",
     "build": "bun build src/index.ts --target=node --format=esm --outfile=dist/index.js",
-    "prepack": "bun run build",
+    "release:check": "bun run scripts/release-check.ts",
+    "prepack": "bun run release:check && bun run build",
     "release": "bun publish --access public",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "bundle": "bun run build && rm -rf .mcpb-build && mkdir -p .mcpb-build/server && cp dist/index.js .mcpb-build/server/index.js && cp manifest.json .mcpb-build/manifest.json && cp assets/logo-512.png .mcpb-build/icon.png && npx --yes @anthropic-ai/mcpb pack .mcpb-build artifyde-mcp.mcpb"
