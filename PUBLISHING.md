@@ -4,18 +4,48 @@ The npm package is the distribution artifact; the **Official MCP Registry** is t
 upstream that several directories (PulseMCP, Glama) sync from. Publish npm first,
 then the registry, then the directories that need a separate push.
 
-Version numbers must match across three places: `package.json` `version`,
-`server.json` `version`, and `server.json` `packages[].version`
-(`manifest.json` `version` should track them too). Bump all together. The MCP
-server's advertised version is inlined from `package.json` at build time, so it
-can't drift.
+Version numbers must match across four places: `package.json` `version`,
+`manifest.json` `version`, `server.json` `version`, and `server.json`
+`packages[].version`. Bump all together. The MCP server's advertised version is
+inlined from `package.json` at build time, so it can't drift.
+
+Don't check that by eye — `bun run release:check` verifies all four agree and
+that `package.json`'s `mcpName` matches `server.json`'s `name`. It also runs
+from `prepack`, so a mismatched `bun publish` aborts before it uploads. This
+matters because npm versions are **immutable**: publish a bad one and the only
+remedy is burning the next version number.
+
+## Release checklist
+
+Every step below is load-bearing — skipping any one of them ships a partial
+release, where some users get the new build and some silently keep the old one.
+
+- [ ] Change merged to `main` (never publish a version that isn't on `main`).
+- [ ] Version bumped in all four sites — `bun run release:check` to confirm.
+- [ ] `bun test` and `bun run typecheck` green.
+- [ ] **npm** published (§1) — the artifact people actually install.
+- [ ] **Registry** published (§2) — must come *after* npm; it validates the package exists.
+- [ ] **`.mcpb` bundle** built and attached to a GitHub release (§4) — this is
+      what Claude Desktop installs. Forget it and Desktop users keep getting the
+      previous build, even though npm is current.
 
 ## 1. npm
 
 ```bash
-bun publish --dry-run     # verify the tarball (dist + README only)
-npm login                 # once per machine
-bun run release           # = bun publish --access public (prepack builds dist)
+bun run release:check                          # four versions agree + mcpName matches
+bun publish --dry-run                          # verify the tarball (dist + README only)
+npm login                                      # once per machine
+bun publish --access public --otp=<6-digit>    # prepack runs release:check + build
+```
+
+**The OTP is not optional.** The npm account is `auth-and-writes` 2FA, so every
+publish needs a one-time code. Without `--otp`, `bun publish` **hangs silently
+waiting on a prompt it never renders** — no error, no output, and it can even
+report success while publishing nothing. If a publish appears to do nothing,
+this is why. Verify against the registry rather than trusting the command:
+
+```bash
+npm view artifyde-mcp version     # the only real confirmation
 ```
 
 The registry rejects the record unless the published npm version carries
@@ -25,18 +55,47 @@ live in this repo, keep them identical.
 ## 2. Official MCP Registry
 
 Domain-verified namespace `com.artifyde` — the proof is a DNS TXT record on
-`artifyde.com` (`v=MCPv1; k=ed25519; p=…`), already in place. The matching
-Ed25519 private key is the publishing credential; it is **not** in this repo —
-keep it in your secret store.
+`artifyde.com` (`v=MCPv1; k=ed25519; p=…`). The matching Ed25519 private key is
+the publishing credential; it is **not** in this repo — keep it in your secret
+store.
+
+> **The key must actually be stored somewhere durable.** It was lost once (before
+> `0.1.2`), which cost a full key rotation mid-release. If you rotate, put the new
+> private key in the password manager *immediately* — it is the only copy, and
+> nothing else in the repo or on the registry can reproduce it.
+
+**If the key is lost, you are not locked out.** The DNS record is the root of
+trust, not the key — you control the domain, so rotate:
+
+1. Generate a fresh Ed25519 keypair.
+2. Replace the `p=` value in the `artifyde.com` TXT record with the new public
+   key. Leave exactly **one** MCPv1 record; two would be ambiguous.
+3. `mcp-publisher login dns` with the new private key (below).
+4. Store the private key, then delete any temp file holding it.
+
+Rotation revokes the old key and affects nothing already published.
 
 ```bash
 brew install mcp-publisher
-mcp-publisher login dns --domain artifyde.com --private-key <hex of the Ed25519 private key>
+
+# Read the key from the password manager — passing it literally writes the
+# publishing credential into ~/.zsh_history in the clear.
+mcp-publisher login dns --domain artifyde.com \
+  --private-key "$(op read 'op://<vault>/artifyde-mcp/private-key')"
+
 mcp-publisher validate
 mcp-publisher publish     # reads ./server.json
 # Verify:
 curl "https://registry.modelcontextprotocol.io/v0/servers?search=artifyde"
 ```
+
+Login writes a token to `~/.config/mcp-publisher/token.json` (not the repo), so
+it survives a fresh clone and only the *first* publish on a machine needs the key.
+
+The registry is **append-only**: `publish` adds a new version record and moves
+the `isLatest` flag; it never edits an existing one. So there is no way to fix a
+listing — even a typo in the description — without a version bump and a
+republish.
 
 ## 3. Directories that sync automatically
 
