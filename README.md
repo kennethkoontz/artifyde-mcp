@@ -65,6 +65,24 @@ Any host that takes an `mcpServers` JSON block:
 }
 ```
 
+## Updating
+
+**npx-based hosts (Claude Code, Codex, Cursor) — nothing to do.** The configs
+above are unpinned, so `npx` resolves the latest version from npm each time the
+server starts. Restart your host and you are on the new build.
+
+If you suspect a stale cache, force a re-resolve:
+
+```bash
+npx -y artifyde-mcp@latest    # or: rm -rf ~/.npm/_npx
+```
+
+**Claude Desktop — this one is manual.** The `.mcpb` bundle is a downloaded file
+and **does not auto-update**; an install stays on its original version until you
+replace it. To update, download the current `artifyde-mcp.mcpb` from the
+[latest release](https://github.com/kennethkoontz/artifyde-mcp/releases/latest)
+and open it again.
+
 ## Authentication
 
 Set one credential in `env`:
