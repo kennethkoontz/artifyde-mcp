@@ -82,6 +82,30 @@ describe('push_artifact', () => {
       created: true,
     });
   });
+
+  test('omitted visibility reaches createPage as undefined, so the server decides', async () => {
+    const calls: unknown[] = [];
+    const client = fakeClient({
+      createPage: async (html, opts) => {
+        calls.push({ html, opts });
+        return {
+          id: 'ver_1',
+          version_number: 1,
+          view_url: '/p/pg_1',
+          raw_url: '/raw/ver_1',
+          created: true,
+        };
+      },
+    });
+
+    await tool('push_artifact').handler(client, { html: '<h1>hi</h1>' });
+
+    // The client only sends ?visibility when this is set, so `undefined` is what
+    // lets the account default apply. Defaulting it here would gate free plans.
+    expect(calls).toEqual([
+      { html: '<h1>hi</h1>', opts: { pageId: undefined, visibility: undefined } },
+    ]);
+  });
 });
 
 describe('pull_artifact', () => {
