@@ -93,7 +93,12 @@ export const tools: readonly ToolSpec[] = [
       visibility: z
         .enum(['public', 'private'])
         .optional()
-        .describe('Initial visibility for a NEW page (default private).'),
+        .describe(
+          "Initial visibility for a NEW page — 'public' (anyone with the link) or " +
+            "'private' (owner + invited emails only). Omit to accept the account's " +
+            'default; set this only if the user asked for a specific scope. An ' +
+            "explicit 'private' may be rejected depending on the account's plan.",
+        ),
     },
     handler: (client, { html, page_id, visibility }) =>
       runTool(async () =>
