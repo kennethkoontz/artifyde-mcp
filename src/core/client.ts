@@ -7,6 +7,13 @@ import type {
   CommentDTO,
   CreateVersionResponse,
   DeleteShelfResponse,
+  DocDTO,
+  DocOp,
+  DocMentionClaim,
+  DocMentionsResponse,
+  MentionDocsResponse,
+  DocOpsResponse,
+  DocRevisionsResponse,
   ListPagesResponse,
   ListShelvesResponse,
   PageDTO,
@@ -33,6 +40,12 @@ export class ArtifydeApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /**
+     * The parsed JSON error body, when there was one. Some refusals carry detail
+     * beyond the code — e.g. a doc `guard_mismatch` includes the block as it now
+     * stands.
+     */
+    readonly body?: Record<string, unknown>,
   ) {
     super(`Artifyde API error ${status}: ${code}`);
     this.name = 'ArtifydeApiError';
@@ -65,12 +78,19 @@ export class ArtifydeClient {
 
   /** Throw an ArtifydeApiError carrying the server's `error` code (or statusText). */
   private async fail(res: Response): Promise<never> {
-    const code = await res
+    // A JSON body yields its `error` code (even when absent); only an
+    // unparseable body falls back to the HTTP status text.
+    const parsed = await res
       .clone()
       .json()
-      .then((b) => (b as ApiError).error)
-      .catch(() => res.statusText);
-    throw new ArtifydeApiError(res.status, code);
+      .then((b) => ({ json: b as unknown }))
+      .catch(() => null);
+    if (!parsed) throw new ArtifydeApiError(res.status, res.statusText);
+    const body =
+      parsed.json && typeof parsed.json === 'object'
+        ? (parsed.json as Record<string, unknown>)
+        : undefined;
+    throw new ArtifydeApiError(res.status, (parsed.json as ApiError).error, body);
   }
 
   /**
@@ -392,6 +412,151 @@ export class ArtifydeClient {
     const url = new URL(this.pagePath(pageId, 'comments'));
     if (opts.versionId) url.searchParams.set('version_id', opts.versionId);
     return this.request<CommentDTO[]>(url, { headers: this.authHeaders() });
+  }
+
+  /** Resolve a comment thread (`POST /v1/comments/:id/resolve`). */
+  async resolveComment(commentId: string): Promise<CommentDTO> {
+    return this.request<CommentDTO>(
+      `${this.baseUrl}/v1/comments/${encodeURIComponent(commentId)}/resolve`,
+      { method: 'POST', headers: this.authHeaders() },
+    );
+  }
+
+  /**
+   * Open a page's live change stream (`GET /v1/pages/:id/comments/stream`,
+   * server-sent events). One `comment` event arrives per comment or doc change;
+   * it says only THAT something changed — re-read to find out what. Returns the
+   * raw response so the caller owns the body and its lifetime; abort `signal`
+   * to hang up.
+   */
+  async openCommentStream(pageId: string, signal?: AbortSignal): Promise<Response> {
+    const res = await this.fetchImpl(this.pagePath(pageId, 'comments', 'stream'), {
+      headers: { Accept: 'text/event-stream', ...this.authHeaders() },
+      signal,
+    });
+    if (!res.ok) await this.fail(res);
+    return res;
+  }
+
+  /**
+   * The "@agent" calls waiting on a doc (`GET /v1/docs/:id/mentions`), oldest
+   * first — each with its thread and the block it is about, hash included, so
+   * it can be acted on without another read. Owner only.
+   */
+  async listDocMentions(docId: string): Promise<DocMentionsResponse> {
+    return this.request<DocMentionsResponse>(this.docPath(docId, 'mentions'), {
+      headers: this.authHeaders(),
+    });
+  }
+
+  /**
+   * Take a mention (`POST /v1/docs/:id/mentions/:comment/claim`): it reads
+   * "working" on the doc and no other agent is handed it. Throws
+   * `mention_taken` (409) when another agent has it or it is already answered.
+   * A claim that is not followed by a reply lapses after a few minutes.
+   */
+  async claimDocMention(docId: string, mentionId: string): Promise<DocMentionClaim> {
+    return this.request<DocMentionClaim>(this.docPath(docId, 'mentions', mentionId, 'claim'), {
+      method: 'POST',
+      headers: this.authHeaders(),
+    });
+  }
+
+  /**
+   * Every doc of yours with "@agent" calls waiting (`GET /v1/mentions`),
+   * longest-waiting first. Read a doc's own calls with {@link listDocMentions}.
+   */
+  async listMentionDocs(): Promise<MentionDocsResponse> {
+    return this.request<MentionDocsResponse>(`${this.baseUrl}/v1/mentions`, {
+      headers: this.authHeaders(),
+    });
+  }
+
+  /**
+   * Open the account-wide stream (`GET /v1/mentions/stream`, server-sent
+   * events): one `mention` event, `{ doc_id }`, per comment written on a doc
+   * you own. Returns the raw response; abort `signal` to hang up.
+   */
+  async openMentionStream(signal?: AbortSignal): Promise<Response> {
+    const res = await this.fetchImpl(`${this.baseUrl}/v1/mentions/stream`, {
+      headers: { Accept: 'text/event-stream', ...this.authHeaders() },
+      signal,
+    });
+    if (!res.ok) await this.fail(res);
+    return res;
+  }
+
+  /** Build a `/v1/docs[/:id[/segment]]` URL, encoding every dynamic segment. */
+  private docPath(docId?: string, ...segments: string[]): string {
+    const parts = [docId, ...segments].filter((p): p is string => Boolean(p));
+    return [`${this.baseUrl}/v1/docs`, ...parts.map(encodeURIComponent)].join('/');
+  }
+
+  /**
+   * Create a doc from Markdown (`POST /v1/docs`). The Markdown is split into
+   * top-level blocks, each given a stable id. The title defaults to the first
+   * `# heading`. A line `<?pending some intent?>` becomes a placeholder block to
+   * fill in later with {@link applyDocOps}.
+   */
+  async createDoc(
+    markdown: string,
+    opts: { title?: string; visibility?: 'private' | 'public' } = {},
+  ): Promise<DocDTO> {
+    return this.request<DocDTO>(this.docPath(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...this.authHeaders() },
+      body: JSON.stringify({ markdown, title: opts.title, visibility: opts.visibility }),
+    });
+  }
+
+  /**
+   * Read a doc (`GET /v1/docs/:id`). `sinceRev` returns only the blocks written
+   * after that revision (plus the full `order`) — the cheap way to catch up on
+   * what a person changed between your turns. `atRev` reads the doc as it stood
+   * at an earlier revision.
+   */
+  async getDoc(
+    docId: string,
+    opts: { sinceRev?: number; atRev?: number } = {},
+  ): Promise<DocDTO> {
+    const url = new URL(this.docPath(docId));
+    if (opts.sinceRev !== undefined) url.searchParams.set('since_rev', String(opts.sinceRev));
+    if (opts.atRev !== undefined) url.searchParams.set('at_rev', String(opts.atRev));
+    return this.request<DocDTO>(url, { headers: this.authHeaders() });
+  }
+
+  /** The whole doc as Markdown (`GET /v1/docs/:id/markdown`). */
+  async getDocMarkdown(docId: string): Promise<string> {
+    const res = await this.fetchImpl(this.docPath(docId, 'markdown'), {
+      headers: this.authHeaders(),
+    });
+    if (!res.ok) await this.fail(res);
+    return res.text();
+  }
+
+  /**
+   * Apply a batch of block edits atomically (`POST /v1/docs/:id/ops`). All ops
+   * land or none do. A guarded op whose block changed since it was read throws
+   * {@link ArtifydeApiError} 409 `guard_mismatch`, with `body.block` holding the
+   * block as it now stands; `ifRev` guards the whole doc the same way.
+   */
+  async applyDocOps(
+    docId: string,
+    ops: DocOp[],
+    opts: { ifRev?: number } = {},
+  ): Promise<DocOpsResponse> {
+    return this.request<DocOpsResponse>(this.docPath(docId, 'ops'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...this.authHeaders() },
+      body: JSON.stringify({ ops, if_rev: opts.ifRev }),
+    });
+  }
+
+  /** A doc's revision history, newest first (`GET /v1/docs/:id/revisions`). */
+  async listDocRevisions(docId: string): Promise<DocRevisionsResponse> {
+    return this.request<DocRevisionsResponse>(this.docPath(docId, 'revisions'), {
+      headers: this.authHeaders(),
+    });
   }
 
   /** Begin a CLI device-authorization flow. No auth required. */
