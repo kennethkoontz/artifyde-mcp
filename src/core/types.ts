@@ -93,6 +93,24 @@ export interface CommentDTO {
   resolved: boolean;
   created_at: string;
   author_email: string | null;
+  /**
+   * A guest commenter's typed display name. Set only when `author_id` is null;
+   * an identity-backed comment carries `author_email` instead. Render with the
+   * authenticated fact first — `author_email || author_name || 'Anonymous'` — so
+   * a client-supplied name can never shadow a real identity.
+   */
+  author_name: string | null;
+  /**
+   * The agent that wrote this comment, when it came in on a token instead of a
+   * browser session (an API token's name, else "Agent"). `author_email` still
+   * names the account it acted for. Null = a person wrote it.
+   */
+  agent_name: string | null;
+  /**
+   * An "@agent" call from a doc's owner: waiting, claimed by an agent that is
+   * working on it, or dealt with. Null = not one.
+   */
+  mention: 'pending' | 'working' | 'answered' | null;
   /** Present when the endpoint returns a threaded tree. */
   replies?: CommentDTO[];
 }
@@ -113,6 +131,9 @@ export interface VersionDTO {
 /** Response from `GET /v1/pages/:id` — page meta + ordered versions. */
 export interface PageDTO {
   id: string;
+  /** 'artifact' (HTML versions, viewed at /p/:id) or 'doc' (blocks, at /d/:id).
+   * Absent from servers that predate docs — treat a missing value as 'artifact'. */
+  kind?: PageKind;
   owner_id: string | null;
   /** Human title (gallery display name), derived from the artifact's <title>. */
   title: string | null;
@@ -158,11 +179,19 @@ export interface GrantDTO {
 export interface ShareState {
   visibility: 'private' | 'public';
   grants: GrantDTO[];
+  /**
+   * When true, only a signed-in identity may comment on the page. Defaults to
+   * false: a reader with the link comments by typing a name. Set via
+   * `PUT /v1/pages/:id/comment-policy`.
+   */
+  require_email_to_comment: boolean;
 }
 
 /** One page as summarized by `GET /v1/pages` (the owner/admin listing). */
 export interface PageListItem {
   id: string;
+  /** 'artifact' or 'doc'; absent from servers that predate docs (= 'artifact'). */
+  kind?: PageKind;
   title: string | null;
   created_at: string;
   /** When the page was archived (read-only); null = live. */
@@ -219,4 +248,137 @@ export interface DeleteShelfResponse {
 export interface ShelfMembership {
   page_id: string;
   shelf_id: string;
+}
+
+// ---- Docs ------------------------------------------------------------------
+
+/** What a page holds: an HTML artifact (immutable versions) or a doc (blocks). */
+export type PageKind = 'artifact' | 'doc';
+
+/**
+ * How a doc block is interpreted. A 'pending' block is a placeholder for a
+ * section that is planned but not yet written; its `markdown` is a plain-text
+ * intent. In Markdown source it is spelled `<?pending the intent?>`.
+ */
+export type DocBlockKind = 'markdown' | 'pending';
+
+/** One block of a doc: a top-level Markdown element with a stable id. */
+export interface DocBlockDTO {
+  id: string;
+  kind: DocBlockKind;
+  markdown: string;
+  /** 8-hex content hash. Echo it back as `if_hash` to guard a write. */
+  h: string;
+  /** The doc revision that last wrote this block. */
+  rev: number;
+}
+
+/** A doc, as returned by `POST /v1/docs` and `GET /v1/docs/:id`. */
+export interface DocDTO {
+  id: string;
+  kind: 'doc';
+  title: string | null;
+  /** Monotonic revision; bumps once per applied batch of edits. */
+  rev: number;
+  visibility: 'private' | 'public';
+  archived_at: string | null;
+  created_at: string;
+  view_url: string;
+  /** The doc's comment-thread scope: pass as `versionId` to the comments API. */
+  version_id: string | null;
+  /** Every live block id, in document order. */
+  order: string[];
+  /** All blocks — or, on a `sinceRev` read, only those written after it. */
+  blocks: DocBlockDTO[];
+}
+
+/** Where an inserted or moved block lands. Give at most one; none = the end. */
+export interface DocPlacement {
+  after?: string;
+  before?: string;
+  at?: 'start' | 'end';
+}
+
+/**
+ * One edit in a `POST /v1/docs/:id/ops` batch. `if_hash` guards a write against
+ * a block that changed since it was read: a mismatch refuses the whole batch
+ * (409 `guard_mismatch`, with the block as it now stands).
+ */
+export type DocOp =
+  | { op: 'replace'; block: string; markdown: string; if_hash?: string }
+  | ({ op: 'insert'; markdown: string } & DocPlacement)
+  | { op: 'delete'; block: string; if_hash?: string }
+  | ({ op: 'move'; block: string } & DocPlacement)
+  | { op: 'check'; block: string; index: number; checked: boolean; if_hash?: string };
+
+/** Response from `POST /v1/docs/:id/ops`. */
+export interface DocOpsResponse {
+  id: string;
+  rev: number;
+  /** False when the batch changed nothing (no revision was minted). */
+  changed: boolean;
+  order: string[];
+  /** The blocks this batch wrote (created or rewritten). */
+  blocks: DocBlockDTO[];
+  /** Ids of blocks this batch created, in creation order. */
+  created: string[];
+}
+
+/** One "@agent" call waiting on a doc (`GET /v1/docs/:id/mentions`). */
+export interface DocMentionDTO {
+  /** The comment that made the call. */
+  id: string;
+  /** Its thread's top comment — reply with this as `parent_id`. */
+  thread_id: string;
+  body: string;
+  created_at: string;
+  /** The first block the thread is about, as it stands now; null = whole doc, or the block is gone. */
+  block: DocBlockDTO | null;
+  /** Every block it is about that still exists — more than one when the owner selected across blocks. */
+  blocks: DocBlockDTO[];
+  /** The text the owner had selected, when the comment is about part of the block(s); else null. */
+  selected: string | null;
+  /** The whole thread, replies included, for context. */
+  thread: CommentDTO;
+}
+
+/** Response from `GET /v1/docs/:id/mentions` — pending calls, oldest first. */
+export interface DocMentionsResponse {
+  doc_id: string;
+  title: string | null;
+  rev: number;
+  /** Pass as `version_id` when replying through the comments API. */
+  version_id: string | null;
+  view_url: string;
+  mentions: DocMentionDTO[];
+}
+
+/** Response from `POST /v1/docs/:id/mentions/:comment/claim`. */
+export interface DocMentionClaim {
+  id: string;
+  thread_id: string;
+  mention: 'working';
+}
+
+/** One doc with calls waiting (`GET /v1/mentions`). */
+export interface MentionDocDTO {
+  doc_id: string;
+  title: string | null;
+  view_url: string;
+  /** How many calls are waiting on it. */
+  waiting: number;
+  /** When the longest-waiting one was written. */
+  oldest_at: string;
+}
+
+/** Response from `GET /v1/mentions` — your docs with calls waiting, longest-waiting first. */
+export interface MentionDocsResponse {
+  docs: MentionDocDTO[];
+}
+
+/** Response from `GET /v1/docs/:id/revisions`. */
+export interface DocRevisionsResponse {
+  id: string;
+  rev: number;
+  revisions: Array<{ rev: number; created_at: string; author_email: string | null }>;
 }
