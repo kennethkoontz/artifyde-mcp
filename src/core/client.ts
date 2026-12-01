@@ -76,7 +76,6 @@ export class ArtifydeClient {
     return {};
   }
 
-  /** Throw an ArtifydeApiError carrying the server's `error` code (or statusText). */
   private async fail(res: Response): Promise<never> {
     // A JSON body yields its `error` code (even when absent); only an
     // unparseable body falls back to the HTTP status text.
@@ -93,22 +92,14 @@ export class ArtifydeClient {
     throw new ArtifydeApiError(res.status, (parsed.json as ApiError).error, body);
   }
 
-  /**
-   * Issue a request and decode a JSON response, throwing a {@link ArtifydeApiError}
-   * on any non-2xx status — the fetch → check → parse trio every JSON endpoint
-   * shares. Auth headers are NOT added here: callers pass the headers they want
-   * (most spread {@link authHeaders}; the pre-auth CLI endpoints send none).
-   */
+  /** Auth headers are NOT added here: callers pass the headers they want (the pre-auth CLI endpoints send none). */
   private async request<T>(url: string | URL, init?: RequestInit): Promise<T> {
     const res = await this.fetchImpl(url, init);
     if (!res.ok) await this.fail(res);
     return (await res.json()) as T;
   }
 
-  /**
-   * Build a `/v1/pages/:id[/segment…]` URL, encoding every dynamic segment.
-   * Centralizes the per-page path so the encoding can't drift between methods.
-   */
+  /** Centralizes the per-page path so the encoding cannot drift between methods. */
   private pagePath(pageId: string, ...segments: string[]): string {
     const tail = segments.map(encodeURIComponent).join('/');
     return `${this.baseUrl}/v1/pages/${encodeURIComponent(pageId)}${
@@ -116,10 +107,6 @@ export class ArtifydeClient {
     }`;
   }
 
-  /**
-   * Build the `/v1/shelves[/:id]` URL, encoding the shelf id when present.
-   * The collection endpoint (create/list) omits the id.
-   */
   private shelfPath(shelfId?: string): string {
     return shelfId
       ? `${this.baseUrl}/v1/shelves/${encodeURIComponent(shelfId)}`
@@ -486,7 +473,6 @@ export class ArtifydeClient {
     return res;
   }
 
-  /** Build a `/v1/docs[/:id[/segment]]` URL, encoding every dynamic segment. */
   private docPath(docId?: string, ...segments: string[]): string {
     const parts = [docId, ...segments].filter((p): p is string => Boolean(p));
     return [`${this.baseUrl}/v1/docs`, ...parts.map(encodeURIComponent)].join('/');
