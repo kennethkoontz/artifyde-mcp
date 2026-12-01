@@ -250,8 +250,6 @@ export interface ShelfMembership {
   shelf_id: string;
 }
 
-// ---- Docs ------------------------------------------------------------------
-
 /** What a page holds: an HTML artifact (immutable versions) or a doc (blocks). */
 export type PageKind = 'artifact' | 'doc';
 
@@ -259,8 +257,10 @@ export type PageKind = 'artifact' | 'doc';
  * How a doc block is interpreted. A 'pending' block is a placeholder for a
  * section that is planned but not yet written; its `markdown` is a plain-text
  * intent. In Markdown source it is spelled `<?pending the intent?>`.
+ * An 'artifact' block shows an HTML artifact in the doc; its `markdown` is
+ * that artifact's page id, spelled `<?artifact pg_…?>` in Markdown source.
  */
-export type DocBlockKind = 'markdown' | 'pending';
+export type DocBlockKind = 'markdown' | 'pending' | 'artifact';
 
 /** One block of a doc: a top-level Markdown element with a stable id. */
 export interface DocBlockDTO {
