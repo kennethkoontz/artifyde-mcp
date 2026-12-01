@@ -52,6 +52,14 @@ describe('tool surface', () => {
   });
 });
 
+describe('create_comment', () => {
+  test('tells the agent which Markdown a comment renders', () => {
+    const tool = tools.find((t) => t.name === 'create_comment')!;
+    expect(tool.description).toContain('bold, italic, `code`, code blocks, links and lists');
+    expect(tool.description).toContain('unsupported_markdown');
+  });
+});
+
 describe('push_artifact', () => {
   test('creates a page and returns the API response as JSON', async () => {
     const calls: unknown[] = [];

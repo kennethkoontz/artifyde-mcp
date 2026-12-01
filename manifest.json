@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "artifyde-mcp",
   "display_name": "Artifyde",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "A home for your agent's HTML artifacts - publish, pull, share and review them over MCP.",
   "long_description": "Your agent turns out real, finished work as rendered HTML: dashboards, prototypes, reports, decks. This MCP server gives each one a permanent home on Artifyde — a stable link anyone can open, share, mark up, and version on every re-publish. Publish, pull, list, rename, archive, share (public/private + email invites), comment on, and organize artifacts without leaving your MCP host.",
   "author": {

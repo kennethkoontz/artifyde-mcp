@@ -89,6 +89,8 @@ export interface CommentDTO {
   anchor: CommentAnchor | null;
   author_id: string | null;
   body: string;
+  /** `body` rendered as a comment's Markdown subset; safe to insert as HTML. Absent from servers before it shipped. */
+  body_html?: string;
   parent_id: string | null;
   resolved: boolean;
   created_at: string;
