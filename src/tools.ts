@@ -231,11 +231,14 @@ export const tools: readonly ToolSpec[] = [
     title: 'Post a comment',
     annotations: ADDITIVE,
     description:
-      'Post a page-level comment on a version. Pass parent_id to reply to an existing comment.',
+      'Post a page-level comment on a version. Pass parent_id to reply to an existing comment. ' +
+      'Comments render a slim Markdown subset: bold, italic, `code`, code blocks, links and lists. ' +
+      'On a doc, a comment with headings, tables, quotes, rules, images or HTML is refused ' +
+      '(unsupported_markdown) — rewrite it without them. Keep comments short.',
     inputSchema: {
       page_id: pageId,
       version_id: versionId,
-      body: z.string().describe('The comment text.'),
+      body: z.string().describe('The comment text (bold, italic, `code`, code blocks, links and lists render).'),
       parent_id: z.string().optional().describe('Reply to this comment id.'),
     },
     handler: (client, { page_id, version_id, body, parent_id }) =>

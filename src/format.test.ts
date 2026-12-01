@@ -38,6 +38,21 @@ describe('runTool', () => {
     });
   });
 
+  test('adds the server’s explanation when the refusal carries one', async () => {
+    const r = await runTool(async () => {
+      throw new ArtifydeApiError(400, 'unsupported_markdown', {
+        error: 'unsupported_markdown',
+        unsupported: ['heading', 'table'],
+        message: 'Comments render **bold**, *italic*, `code`, code blocks, links and lists.',
+      });
+    });
+    expect(r.isError).toBe(true);
+    expect((r.content[0] as { text: string }).text).toBe(
+      'Artifyde API error 400: unsupported_markdown (heading, table). ' +
+        'Comments render **bold**, *italic*, `code`, code blocks, links and lists.',
+    );
+  });
+
   test('maps an unexpected error to its message', async () => {
     const r = await runTool(async () => {
       throw new Error('network down');
