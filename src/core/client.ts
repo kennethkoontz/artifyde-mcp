@@ -14,6 +14,7 @@ import type {
   MentionDocsResponse,
   DocOpsResponse,
   DocRevisionsResponse,
+  GrantRole,
   ListPagesResponse,
   ListShelvesResponse,
   PageDTO,
@@ -258,13 +259,14 @@ export class ArtifydeClient {
 
   /**
    * Invite an email to a private page (owner/admin only). Idempotent — re-adding
-   * an existing email is a no-op. Returns the updated state.
+   * an existing email is a no-op, unless `role` is given: that sets the role.
+   * Roles other than 'commenter' are for docs. Returns the updated state.
    */
-  async addGrant(pageId: string, email: string): Promise<ShareState> {
+  async addGrant(pageId: string, email: string, role?: GrantRole): Promise<ShareState> {
     return this.request<ShareState>(this.pagePath(pageId, 'grants'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...this.authHeaders() },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify(role ? { email, role } : { email }),
     });
   }
 

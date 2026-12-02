@@ -281,6 +281,50 @@ describe('doc tools', () => {
   });
 });
 
+describe('share_page', () => {
+  const shareState = { visibility: 'private' as const, grants: [], require_email_to_comment: false };
+
+  test('passes a role through to the invite', async () => {
+    const calls: unknown[][] = [];
+    const client = fakeClient({
+      addGrant: async (...args) => {
+        calls.push(args);
+        return shareState;
+      },
+    });
+    await tool('share_page').handler(client, { page_id: 'pg_1', email: 'a@b.co', role: 'editor' });
+    expect(calls).toEqual([['pg_1', 'a@b.co', 'editor']]);
+  });
+
+  test('an invite with no role names none, so the server keeps an existing one', async () => {
+    const calls: unknown[][] = [];
+    const client = fakeClient({
+      addGrant: async (...args) => {
+        calls.push(args);
+        return shareState;
+      },
+    });
+    await tool('share_page').handler(client, { page_id: 'pg_1', email: 'a@b.co' });
+    expect(calls).toEqual([['pg_1', 'a@b.co', undefined]]);
+  });
+
+  test('role is optional and takes only the three roles', () => {
+    const schema = z.object(tool('share_page').inputSchema);
+    const base = { page_id: 'pg_1', email: 'a@b.co' };
+    expect(schema.safeParse(base).success).toBe(true);
+    for (const role of ['viewer', 'commenter', 'editor']) {
+      expect(schema.safeParse({ ...base, role }).success).toBe(true);
+    }
+    expect(schema.safeParse({ ...base, role: 'owner' }).success).toBe(false);
+  });
+
+  test('says roles are for docs and names the refusal an artifact gets', () => {
+    const { description } = tool('share_page');
+    expect(description).toContain('docs only');
+    expect(description).toContain('roles_docs_only');
+  });
+});
+
 describe('error handling', () => {
   test('an API error becomes an isError result, not a throw', async () => {
     const client = fakeClient({

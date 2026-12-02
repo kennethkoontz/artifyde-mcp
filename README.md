@@ -88,7 +88,7 @@ By default the server talks to the hosted instance at `https://artifyde.com`. Po
 | `archive_page` / `unarchive_page` | Hide/restore a page (read-only when archived). |
 | `get_share` | A page's visibility + invited-email list. |
 | `set_visibility` | Make a page `public` or `private`. |
-| `share_page` / `unshare_page` | Invite / revoke an email on a private page. |
+| `share_page` / `unshare_page` | Invite / revoke an email on a private page. On a doc, `share_page` takes a `role`: viewer, commenter or editor. |
 | `list_comments` | Read a page's comment threads. |
 | `create_comment` | Post a comment (or reply) on a version. |
 | `create_doc` | Create a doc — a living Markdown document at a `/d/` URL (early access). |
