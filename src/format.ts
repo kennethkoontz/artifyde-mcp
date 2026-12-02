@@ -20,8 +20,12 @@ function apiErrorText(err: ArtifydeApiError): string {
   let text = `Artifyde API error ${err.status}: ${err.code}`;
   const unsupported = err.body?.unsupported;
   if (Array.isArray(unsupported) && unsupported.length > 0) text += ` (${unsupported.join(', ')})`;
+  const feature = err.body?.feature;
+  if (typeof feature === 'string' && feature) text += ` (${feature})`;
   const message = err.body?.message;
   if (typeof message === 'string' && message) text += `. ${message}`;
+  const block = err.body?.block;
+  if (block && typeof block === 'object') text += `. The block as it now stands: ${JSON.stringify(block)}`;
   return text;
 }
 

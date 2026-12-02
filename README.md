@@ -91,6 +91,10 @@ By default the server talks to the hosted instance at `https://artifyde.com`. Po
 | `share_page` / `unshare_page` | Invite / revoke an email on a private page. |
 | `list_comments` | Read a page's comment threads. |
 | `create_comment` | Post a comment (or reply) on a version. |
+| `create_doc` | Create a doc — a living Markdown document at a `/d/` URL (early access). |
+| `get_doc` / `get_doc_markdown` | Read a doc as blocks (ids + hashes, for editing) or as one Markdown document. |
+| `edit_doc` | Edit a doc in place: an atomic batch of guarded block ops (replace, insert, delete, move, check). |
+| `list_doc_revisions` | A doc's revision history. |
 | `list_shelves` / `create_shelf` | Manage gallery groupings. |
 | `add_page_to_shelf` / `remove_page_from_shelf` | Organize pages onto shelves. |
 | `whoami` | The identity the server is authenticated as. |
