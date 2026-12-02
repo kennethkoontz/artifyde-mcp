@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { z } from 'zod';
 import { ArtifydeApiError, type ArtifydeClient } from './core/index.js';
 import { registerTools, tools, type ToolSpec } from './tools.js';
 
@@ -126,6 +127,157 @@ describe('pull_artifact', () => {
     });
     const res = await tool('pull_artifact').handler(client, { version_id: 'ver_1' });
     expect(res.content[0]).toEqual({ type: 'text', text: '<p>doc</p>' });
+  });
+});
+
+const DOC = {
+  id: 'pg_d1',
+  kind: 'doc' as const,
+  title: 'Plan',
+  rev: 1,
+  visibility: 'private' as const,
+  archived_at: null,
+  created_at: '2026-12-01T00:00:00.000Z',
+  view_url: 'https://artifyde.com/d/pg_d1',
+  version_id: 'ver_d1',
+  order: ['blk_1'],
+  blocks: [{ id: 'blk_1', kind: 'markdown' as const, markdown: '# Plan', h: 'aaaaaaaa', rev: 1 }],
+};
+
+function resultJson(res: { content: unknown[] }): unknown {
+  return JSON.parse((res.content[0] as { text: string }).text);
+}
+
+describe('doc tools', () => {
+  test('the doc surface is exposed', () => {
+    const names = new Set(tools.map((t) => t.name));
+    for (const expected of [
+      'create_doc',
+      'get_doc',
+      'get_doc_markdown',
+      'edit_doc',
+      'list_doc_revisions',
+    ]) {
+      expect(names.has(expected), expected).toBe(true);
+    }
+  });
+
+  test('create_doc sends the Markdown and returns the doc with its view URL', async () => {
+    const calls: unknown[] = [];
+    const client = fakeClient({
+      createDoc: async (markdown, opts) => {
+        calls.push({ markdown, opts });
+        return DOC;
+      },
+    });
+
+    const res = await tool('create_doc').handler(client, { markdown: '# Plan', title: 'Plan' });
+
+    expect(calls).toEqual([
+      { markdown: '# Plan', opts: { title: 'Plan', visibility: undefined } },
+    ]);
+    expect(resultJson(res)).toMatchObject({ id: 'pg_d1', view_url: 'https://artifyde.com/d/pg_d1' });
+  });
+
+  test('get_doc passes since_rev and at_rev through', async () => {
+    const calls: unknown[] = [];
+    const client = fakeClient({
+      getDoc: async (docId, opts) => {
+        calls.push({ docId, opts });
+        return DOC;
+      },
+    });
+
+    await tool('get_doc').handler(client, { doc_id: 'pg_d1', since_rev: 3 });
+
+    expect(calls).toEqual([{ docId: 'pg_d1', opts: { sinceRev: 3, atRev: undefined } }]);
+  });
+
+  test('get_doc_markdown returns the Markdown as plain text', async () => {
+    const client = fakeClient({ getDocMarkdown: async () => '# Plan\n' });
+    const res = await tool('get_doc_markdown').handler(client, { doc_id: 'pg_d1' });
+    expect(res.content[0]).toEqual({ type: 'text', text: '# Plan\n' });
+  });
+
+  test('edit_doc applies the ops as one guarded batch', async () => {
+    const calls: unknown[] = [];
+    const client = fakeClient({
+      applyDocOps: async (docId, ops, opts) => {
+        calls.push({ docId, ops, opts });
+        return { id: 'pg_d1', rev: 2, changed: true, order: ['blk_1'], blocks: [], created: [] };
+      },
+    });
+    const ops = [
+      { op: 'replace', block: 'blk_1', markdown: '# Plan B', if_hash: 'aaaaaaaa' },
+      { op: 'insert', markdown: 'New paragraph.', after: 'blk_1' },
+    ];
+
+    const res = await tool('edit_doc').handler(client, { doc_id: 'pg_d1', ops, if_rev: 1 });
+
+    expect(calls).toEqual([{ docId: 'pg_d1', ops, opts: { ifRev: 1 } }]);
+    expect(resultJson(res)).toMatchObject({ rev: 2, changed: true });
+  });
+
+  test('edit_doc accepts every op the API has and refuses an unknown one', () => {
+    const ops = z.object(tool('edit_doc').inputSchema).shape.ops!;
+    for (const op of [
+      { op: 'replace', block: 'blk_1', markdown: 'x', if_hash: 'aaaaaaaa' },
+      { op: 'insert', markdown: 'x', at: 'start' },
+      { op: 'delete', block: 'blk_1' },
+      { op: 'move', block: 'blk_1', before: 'blk_2' },
+      { op: 'check', block: 'blk_1', index: 0, checked: true },
+    ]) {
+      expect(ops.safeParse([op]).success, op.op).toBe(true);
+    }
+    expect(ops.safeParse([{ op: 'rewrite', block: 'blk_1' }]).success).toBe(false);
+    expect(ops.safeParse([]).success).toBe(false);
+  });
+
+  test('edit_doc is marked destructive: a replace or delete loses the block it overwrites', () => {
+    expect(tool('edit_doc').annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+    });
+  });
+
+  test('a refused guarded edit hands back the block as it now stands', async () => {
+    const current = { id: 'blk_1', kind: 'markdown', markdown: '# Plan C', h: 'bbbbbbbb', rev: 4 };
+    const client = fakeClient({
+      applyDocOps: async () => {
+        throw new ArtifydeApiError(409, 'guard_mismatch', { error: 'guard_mismatch', block: current });
+      },
+    });
+
+    const res = await tool('edit_doc').handler(client, {
+      doc_id: 'pg_d1',
+      ops: [{ op: 'replace', block: 'blk_1', markdown: 'x', if_hash: 'aaaaaaaa' }],
+    });
+
+    expect(res.isError).toBe(true);
+    const text = (res.content[0] as { text: string }).text;
+    expect(text).toContain('409: guard_mismatch');
+    expect(text).toContain('"h":"bbbbbbbb"');
+    expect(text).toContain('# Plan C');
+  });
+
+  test('a refusal for a feature the account lacks names the feature', async () => {
+    const client = fakeClient({
+      createDoc: async () => {
+        throw new ArtifydeApiError(403, 'feature_disabled', { error: 'feature_disabled', feature: 'docs' });
+      },
+    });
+    const res = await tool('create_doc').handler(client, { markdown: '# Plan' });
+    expect((res.content[0] as { text: string }).text).toBe(
+      'Artifyde API error 403: feature_disabled (docs)',
+    );
+  });
+
+  test('list_doc_revisions returns the history', async () => {
+    const client = fakeClient({
+      listDocRevisions: async () => ({ id: 'pg_d1', rev: 1, revisions: [] }),
+    });
+    const res = await tool('list_doc_revisions').handler(client, { doc_id: 'pg_d1' });
+    expect(resultJson(res)).toEqual({ id: 'pg_d1', rev: 1, revisions: [] });
   });
 });
 

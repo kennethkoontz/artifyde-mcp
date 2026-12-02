@@ -16,7 +16,9 @@ export function createServer(client: ArtifydeClient): McpServer {
       "Artifyde is a permanent home for your agent's HTML artifacts. Use push_artifact to " +
       'publish a self-contained HTML document and get a stable, shareable view URL; re-push ' +
       'to the same page_id to add a version. Use the read tools to fetch pages/comments and the ' +
-      'share tools to control who can see a page.',
+      'share tools to control who can see a page. For a Markdown document people will read and ' +
+      'revise, use create_doc (a /d/ URL), then get_doc and edit_doc to change it block by block; ' +
+      'the page tools (share, comments, rename, archive) take a doc id as page_id.',
   });
   registerTools(server, client);
   return server;
