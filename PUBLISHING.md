@@ -34,19 +34,26 @@ release, where some users get the new build and some silently keep the old one.
 ```bash
 bun run release:check                          # four versions agree + mcpName matches
 bun publish --dry-run                          # verify the tarball (dist + README only)
-npm login                                      # once per machine
-bun publish --access public --otp=<6-digit>    # prepack runs release:check + build
+npm login                                      # once per machine; signs in through the browser
+bun publish --access public --auth-type=web    # prepack runs release:check + build
 ```
 
-**The OTP is not optional.** The npm account is `auth-and-writes` 2FA, so every
-publish needs a one-time code. Without `--otp`, `bun publish` **hangs silently
-waiting on a prompt it never renders** — no error, no output, and it can even
-report success while publishing nothing. If a publish appears to do nothing,
-this is why. Verify against the registry rather than trusting the command:
+The npm account approves sign-in in the browser; there is no 6-digit
+authenticator code. If npm does ask for one, add `--otp=` with it.
+
+**A successful publish is not live yet.** npm runs an automated review on every
+new version: the package's Versions tab shows it as **Validating**, and
+`npm view` keeps returning the previous version until the review finishes
+(minutes or longer). Don't publish again while it validates — the same version
+is refused with `409 Cannot publish over previously staged version`. It goes
+live on its own; confirm with:
 
 ```bash
 npm view artifyde-mcp version     # the only real confirmation
 ```
+
+The registry step (§2) validates against npm, so run it only once this shows
+the new version.
 
 The registry rejects the record unless the published npm version carries
 `"mcpName": "com.artifyde/artifyde-mcp"` matching `server.json`'s `name` — both
