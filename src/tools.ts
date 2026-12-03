@@ -226,10 +226,24 @@ export const tools: readonly ToolSpec[] = [
     name: 'share_page',
     title: 'Invite an email',
     annotations: REVERSIBLE,
-    description: 'Invite an email to a private page. Idempotent. Returns the updated sharing state.',
-    inputSchema: { page_id: pageId, email },
-    handler: (client, { page_id, email }) =>
-      runTool(async () => jsonResult(await client.addGrant(page_id, email))),
+    description:
+      'Invite an email to a private page. Idempotent. Returns the updated sharing state. ' +
+      'On a doc the invite can carry a role (docs only: an artifact refuses viewer or editor ' +
+      'with roles_docs_only); inviting an already-invited email with a role changes their role.',
+    inputSchema: {
+      page_id: pageId,
+      email,
+      role: z
+        .enum(['viewer', 'commenter', 'editor'])
+        .optional()
+        .describe(
+          "Docs only. What the person may do on the doc: 'viewer' reads, 'commenter' also " +
+            "comments, 'editor' also edits. Omit for a commenter on a new invite, or to leave " +
+            'an existing invite as it is.',
+        ),
+    },
+    handler: (client, { page_id, email, role }) =>
+      runTool(async () => jsonResult(await client.addGrant(page_id, email, role))),
   }),
   defineTool({
     name: 'unshare_page',

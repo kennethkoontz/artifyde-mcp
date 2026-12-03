@@ -165,10 +165,18 @@ export interface RenameResponse {
   title: string;
 }
 
+/** What an invited person may do on a doc: view it, also comment, or also edit it. */
+export type GrantRole = 'viewer' | 'commenter' | 'editor';
+
 /** One invited person on a private page (an entry in `page_grants`). */
 export interface GrantDTO {
   /** Lowercased email the page is shared with; matched against the viewer's identity. */
   email: string;
+  /**
+   * Always 'commenter' on an artifact: roles apply to docs. Absent from servers
+   * that predate roles (= 'commenter').
+   */
+  role?: GrantRole;
   created_at: string;
 }
 
